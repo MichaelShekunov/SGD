@@ -1,0 +1,11 @@
+Upload these files to the ROOT of MichaelShekunov/SGD and replace index.html:
+
+- index.html
+- robots.txt
+- .nojekyll
+- catalog-o1M1onKme4gLOGWPe79HIAH.html
+
+Private-by-link (unlisted) URL:
+https://michaelshekunov.github.io/SGD/catalog-o1M1onKme4gLOGWPe79HIAH.html
+
+This is not authentication. Anyone who obtains the URL can open it. The public GitHub repository can reveal the filename.
