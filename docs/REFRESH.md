@@ -6,12 +6,16 @@ external links point to it.
 
 ## Schedule
 
-The GitHub Actions workflow `.github/workflows/refresh-catalog.yml` runs on the 1st and 15th of each month
-at 04:00 UTC, and can also be started by hand (Actions → *Refresh catalog from sgd.am* → *Run workflow*).
-If the page changed, it commits it and GitHub Pages republishes it.
+The refresh runs about every 2 weeks (1st and 15th of the month) on a separate server. That server runs
+`tools/refresh_catalog.py` in a clone of this repository and pushes the page to `main` when it changed.
+GitHub Pages then republishes it.
 
-GitHub disables scheduled workflows in a public repository after 60 days without repository
-activity. The workflow's own commits normally prevent that. If it is ever disabled, re-enable it on the Actions tab.
+GitHub-hosted runners can't do this. In three trial runs (Nov 2026), sgd.am stopped answering them after
+40-50 searches, while the same searches from a regular connection worked. The workflow
+`.github/workflows/refresh-catalog.yml` is therefore manual only (Actions → *Refresh catalog from sgd.am*
+→ *Run workflow*). It is kept for testing.
+
+If the published page stops updating, check the date in the page footer ("database YYYY-MM-DD").
 
 ## How it works
 
