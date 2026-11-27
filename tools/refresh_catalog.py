@@ -85,15 +85,19 @@ def fetch_all(queries, delay):
     for n, q in enumerate(queries, 1):
         body = urllib.parse.urlencode({"query": q, "search_frm": "⌕"}).encode()
         req = urllib.request.Request(SOURCE, data=body, headers={"User-Agent": "sgd-catalog-refresh/1.0"})
-        for attempt in range(3):
+        # sgd.am stops answering for a while after a burst of searches (seen from GitHub runners):
+        # back off 30 s, 60 s, 120 s, 240 s before giving up.
+        for attempt in range(5):
             try:
-                with urllib.request.urlopen(req, timeout=90) as r:
+                with urllib.request.urlopen(req, timeout=120) as r:
                     t = r.read().decode("utf-8")
                 break
-            except OSError:
-                if attempt == 2:
+            except OSError as e:
+                if attempt == 4:
                     raise
-                time.sleep(10)
+                wait = 30 * 2 ** attempt
+                print(f"  search {n} ({q!r}) failed: {e}; retrying in {wait} s", flush=True)
+                time.sleep(wait)
         found = [tuple(htmlmod.unescape(c).strip() for c in m.groups()) for m in ROW.finditer(t)]
         m = COUNT.search(t)
         if not m or int(m.group(1)) != len(found):
@@ -248,7 +252,7 @@ def main():
     ap.add_argument("page", type=Path)
     ap.add_argument("--min-ratio", type=float, default=0.8, help="abort if new row count < ratio * old count")
     ap.add_argument("--min-accuracy", type=float, default=0.97, help="abort if hold-out accuracy is lower")
-    ap.add_argument("--delay", type=float, default=1.0, help="seconds between searches")
+    ap.add_argument("--delay", type=float, default=2.0, help="seconds between searches")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
