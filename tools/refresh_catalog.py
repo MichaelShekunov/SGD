@@ -87,21 +87,28 @@ def fetch_all(queries, delay):
         req = urllib.request.Request(SOURCE, data=body, headers={"User-Agent": "sgd-catalog-refresh/1.0"})
         # sgd.am stops answering for a while after a burst of searches (seen from GitHub runners):
         # back off 30 s, 60 s, 120 s, 240 s before giving up.
+        # A reply without a complete result table (error page, throttling, cut-off body) is retried too.
         for attempt in range(5):
+            problem = None
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
-                    t = r.read().decode("utf-8")
-                break
+                    status, raw = r.status, r.read()
+                t = raw.decode("utf-8", errors="replace")
+                found = [tuple(htmlmod.unescape(c).strip() for c in m.groups()) for m in ROW.finditer(t)]
+                m = COUNT.search(t)
+                if not m or int(m.group(1)) != len(found):
+                    snippet = re.sub(r"\s+", " ", re.sub(r"(?s)<style.*?</style>|<[^>]+>", " ", t))[:200]
+                    problem = (f"site reports {m.group(1) if m else '?'} rows, parsed {len(found)} "
+                               f"(HTTP {status}, {len(raw)} bytes, text: {snippet!r})")
             except OSError as e:
-                if attempt == 4:
-                    raise
-                wait = 30 * 2 ** attempt
-                print(f"  search {n} ({q!r}) failed: {e}; retrying in {wait} s", flush=True)
-                time.sleep(wait)
-        found = [tuple(htmlmod.unescape(c).strip() for c in m.groups()) for m in ROW.finditer(t)]
-        m = COUNT.search(t)
-        if not m or int(m.group(1)) != len(found):
-            raise SystemExit(f"query {q!r}: site reports {m.group(1) if m else '?'} rows, parsed {len(found)}")
+                problem = str(e)
+            if not problem:
+                break
+            if attempt == 4:
+                raise SystemExit(f"query {q!r}: {problem}")
+            wait = 30 * 2 ** attempt
+            print(f"  search {n} ({q!r}) failed: {problem}; retrying in {wait} s", flush=True)
+            time.sleep(wait)
         if DATE.search(t):
             db_date = db_date or DATE.search(t).group(1).strip()
         # The source can list identical rows; keep the largest multiplicity seen in one result set.
