@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 SOURCE = "https://sgd.am/"
+FULL_LIST_QUERY = "%%%%"
 CLASS = ("category", "family", "subcategory", "type_detail")
 REVIEW_BELOW = 0.75
 
@@ -80,7 +81,7 @@ ROW = re.compile(r"<tr>\s*" + r"\s*".join([r"<td>(.*?)</td>"] * 6) + r"\s*</tr>"
 COUNT = re.compile(r"Search results:\s*(\d+)\s*records found")
 DATE = re.compile(r"Database updated on ([^<]+)<")
 
-def fetch_all(queries, delay):
+def fetch_all(queries, delay, timeout=120):
     rows, db_date = {}, None
     for n, q in enumerate(queries, 1):
         body = urllib.parse.urlencode({"query": q, "search_frm": "⌕"}).encode()
@@ -91,7 +92,7 @@ def fetch_all(queries, delay):
         for attempt in range(5):
             problem = None
             try:
-                with urllib.request.urlopen(req, timeout=120) as r:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
                     status, raw = r.status, r.read()
                 t = raw.decode("utf-8", errors="replace")
                 found = [tuple(htmlmod.unescape(c).strip() for c in m.groups()) for m in ROW.finditer(t)]
@@ -142,7 +143,8 @@ class Classifier:
         for p in items:
             c = tuple(p[k] for k in CLASS)
             self.by_pn[p["part_number"]].append(p)
-            self.by_desc[(p["description"] or "").strip().lower()].append(c)
+            if (p["description"] or "").strip():   # an empty description says nothing about the part
+                self.by_desc[p["description"].strip().lower()].append(c)
             for pref in desc_prefixes(p["description"])[1:]:
                 self.by_pref[pref].append(c)
             self.by_pnp[pn_prefix(p["part_number"])].append(c)
@@ -259,7 +261,9 @@ def main():
     ap.add_argument("page", type=Path)
     ap.add_argument("--min-ratio", type=float, default=0.8, help="abort if new row count < ratio * old count")
     ap.add_argument("--min-accuracy", type=float, default=0.97, help="abort if hold-out accuracy is lower")
-    ap.add_argument("--delay", type=float, default=2.0, help="seconds between searches")
+    ap.add_argument("--delay", type=float, default=2.0, help="seconds between searches (--terms mode)")
+    ap.add_argument("--terms", action="store_true",
+                    help="use the ~160-term search plan instead of the single full-list search")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
@@ -268,9 +272,18 @@ def main():
     print(f"catalog: {len(old)} items, database {meta_old.get('source_database_date')}; classifier hold-out accuracy {acc:.1%}")
     if acc < a.min_accuracy:
         raise SystemExit(f"hold-out accuracy {acc:.1%} below {a.min_accuracy:.0%}")
-    queries = plan_queries(old)
-    print(f"searches planned: {len(queries)}")
-    db_date, rows = fetch_all(queries, a.delay)
+    if a.terms:
+        queries = plan_queries(old)
+        print(f"searches planned: {len(queries)}")
+        db_date, rows = fetch_all(queries, a.delay)
+    else:
+        # "%%%%" passes the 4-character minimum and the site's search treats '%' as a wildcard,
+        # so one request returns the whole list (Nov 2026: 23,476 rows, ~8 MB, ~14 s).
+        # The term plan missed ~150 of those rows and gets cut off after 40-50 requests from
+        # datacenter addresses. If the site ever stops honouring the wildcard, the row-count
+        # check below fails and --terms is the fallback.
+        print("full-list search: 1 request")
+        db_date, rows = fetch_all([FULL_LIST_QUERY], 0, timeout=300)
     if not db_date:
         raise SystemExit("could not read the database date from sgd.am")
     if len(rows) < a.min_ratio * len(old):
